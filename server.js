@@ -49,7 +49,7 @@ wss.on("connection", ws => {
       leave(ws);
       let code = makeCode();
       while (rooms.has(code)) code = makeCode();
-      const room = { code, hostId: null, players: new Map() };
+      const room = { code, hostId: null, players: new Map(), matchSize: 2, started: false };
       const id = cryptoId();
       room.hostId = id;
       room.players.set(id, { id, ws, name: cleanName(msg.name), team: "Blue", slot: 0 });
@@ -65,7 +65,8 @@ wss.on("connection", ws => {
       const code = String(msg.code || msg.roomCode || "").trim().toUpperCase();
       const room = rooms.get(code);
       if (!room) return send(ws, { type: "error", message: "Room not found." });
-      if (room.players.size >= 8) return send(ws, { type: "error", message: "Room is full (8/8)." });
+      if (room.players.size >= 12) return send(ws, { type: "error", message: "Room is full (12/12)." });
+      if (room.started) return send(ws, { type: "error", message: "Match already started." });
       const slot = [...room.players.values()].length;
       const id = cryptoId();
       room.players.set(id, { id, ws, name: cleanName(msg.name), team: slot < 4 ? "Blue" : "Red", slot });
@@ -75,6 +76,48 @@ wss.on("connection", ws => {
       return;
     }
 
+    if (msg.type === "team") {
+      const room = rooms.get(ws.roomCode);
+      if (!room || room.started) return;
+      const targetId = msg.targetId && ws.playerId === room.hostId ? String(msg.targetId) : ws.playerId;
+      const target = room.players.get(targetId);
+      if (!target) return;
+      const team = msg.team === "Red" ? "Red" : "Blue";
+      const count = [...room.players.values()].filter(p => p.team === team && p.id !== targetId).length;
+      if (count >= 6) return send(ws, { type: "error", message: team + " team is full (6/6)." });
+      target.team = team;
+      broadcast(room, roster(room));
+      return;
+    }
+    if (msg.type === "kick") {
+      const room = rooms.get(ws.roomCode);
+      if (!room || ws.playerId !== room.hostId || room.started) return;
+      const target = room.players.get(String(msg.targetId || ""));
+      if (!target || target.id === room.hostId) return;
+      send(target.ws, { type: "kicked", message: "The host removed you from the room." });
+      leave(target.ws);
+      return;
+    }
+    if (msg.type === "settings") {
+      const room = rooms.get(ws.roomCode);
+      if (!room || ws.playerId !== room.hostId || room.started) return;
+      const size = Number(msg.matchSize);
+      if (![1,2,3,4,6].includes(size)) return send(ws, { type: "error", message: "Invalid match size." });
+      room.matchSize = size;
+      broadcast(room, { ...roster(room), matchSize: size });
+      return;
+    }
+    if (msg.type === "start") {
+      const room = rooms.get(ws.roomCode);
+      if (!room || ws.playerId !== room.hostId || room.started) return;
+      const size = room.matchSize || 1;
+      const blue = [...room.players.values()].filter(p => p.team === "Blue").length;
+      const red = [...room.players.values()].filter(p => p.team === "Red").length;
+      if (blue !== size || red !== size) return send(ws, { type: "error", message: "Need exactly " + size + " players on each team to start." });
+      room.started = true;
+      broadcast(room, { type: "match_start", matchSize: size, players: [...room.players.values()].map(p => ({ id:p.id, name:p.name, team:p.team })) });
+      return;
+    }
     if (msg.type === "leave") { leave(ws); return; }
     const room = rooms.get(ws.roomCode);
     if (!room) return;
