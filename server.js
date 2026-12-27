@@ -125,7 +125,7 @@ wss.on("connection", ws => {
       const size = room.matchSize || 1;
       const blue = [...room.players.values()].filter(p => p.team === "Blue").length;
       const red = [...room.players.values()].filter(p => p.team === "Red").length;
-      if (blue + red < 1) return send(ws, { type: "error", message: "At least one player is required." });
+      if (blue < 1 || red < 1) return send(ws, { type: "error", message: "A real player is required on both Blue and Red teams. No bots are added." });
       if (blue > size || red > size) return send(ws, { type: "error", message: "Too many players for the selected match size." });
       room.started = true;
       const teamSlots = { Blue: 0, Red: 0 };
