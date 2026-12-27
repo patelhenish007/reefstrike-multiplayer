@@ -17,11 +17,27 @@ const makeCode = () => Math.random().toString(36).slice(2, 8).toUpperCase();
 const send = (ws, data) => {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
 };
+const DEFAULT_GAME_SETTINGS = { map: 0, puck: 0, mins: 5, mGrav: 1, mBall: 0, mPow: 0, mBoost: 0, items: 0 };
+const cleanGameSettings = (value, current = DEFAULT_GAME_SETTINGS) => {
+  const input = value && typeof value === "object" ? value : {};
+  const pick = (key, allowed) => allowed.includes(Number(input[key])) ? Number(input[key]) : current[key];
+  return {
+    map: pick("map", [0, 2, 3, 4, 5]),
+    puck: pick("puck", [0, 1]),
+    mins: pick("mins", [2, 5]),
+    mGrav: pick("mGrav", [0, 1, 2]),
+    mBall: pick("mBall", [0, 1, 2]),
+    mPow: pick("mPow", [0, 1, 2]),
+    mBoost: pick("mBoost", [0, 1]),
+    items: pick("items", [0, 1])
+  };
+};
 const roster = room => ({
   type: "roster",
   code: room.code,
   hostId: room.hostId,
   matchSize: room.matchSize || 1,
+  settings: room.gameSettings || DEFAULT_GAME_SETTINGS,
   players: [...room.players.values()].map(p => ({
     id: p.id, name: p.name, team: p.team, slot: p.slot, host: p.id === room.hostId
   }))
@@ -58,7 +74,7 @@ wss.on("connection", ws => {
       leave(ws);
       let code = makeCode();
       while (rooms.has(code)) code = makeCode();
-      const room = { code, hostId: null, players: new Map(), matchSize: 2, started: false };
+      const room = { code, hostId: null, players: new Map(), matchSize: 2, gameSettings: { ...DEFAULT_GAME_SETTINGS }, started: false };
       const id = cryptoId();
       room.hostId = id;
       room.players.set(id, { id, ws, name: cleanName(msg.name), team: "Blue", slot: 0 });
@@ -114,10 +130,13 @@ wss.on("connection", ws => {
     if (msg.type === "settings") {
       const room = rooms.get(ws.roomCode);
       if (!room || ws.playerId !== room.hostId || room.started) return;
-      const size = Number(msg.matchSize);
-      if (![1,2,3,4,6].includes(size)) return send(ws, { type: "error", message: "Invalid match size." });
-      room.matchSize = size;
-      broadcast(room, { ...roster(room), matchSize: size });
+      if (msg.matchSize !== undefined) {
+        const size = Number(msg.matchSize);
+        if (![1,2,3,4,6].includes(size)) return send(ws, { type: "error", message: "Invalid match size." });
+        room.matchSize = size;
+      }
+      if (msg.settings !== undefined) room.gameSettings = cleanGameSettings(msg.settings, room.gameSettings);
+      broadcast(room, roster(room));
       return;
     }
     if (msg.type === "start") {
@@ -134,7 +153,7 @@ wss.on("connection", ws => {
         const teamSlot = teamSlots[p.team]++;
         return { id: p.id, name: p.name, team: p.team, carIndex: teamSlot * 2 + (p.team === "Red" ? 1 : 0) };
       });
-      broadcast(room, { type: "match_start", matchSize: size, solo: room.players.size === 1, hostId: room.hostId, players });
+      broadcast(room, { type: "match_start", matchSize: size, settings: room.gameSettings || DEFAULT_GAME_SETTINGS, solo: room.players.size === 1, hostId: room.hostId, players });
       return;
     }
     if (msg.type === "leave") { leave(ws); return; }
