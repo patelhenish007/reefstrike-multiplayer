@@ -116,7 +116,12 @@ wss.on("connection", ws => {
       if (blue + red < 1) return send(ws, { type: "error", message: "At least one player is required." });
       if (blue > size || red > size) return send(ws, { type: "error", message: "Too many players for the selected match size." });
       room.started = true;
-      broadcast(room, { type: "match_start", matchSize: size, solo: room.players.size === 1, players: [...room.players.values()].map(p => ({ id:p.id, name:p.name, team:p.team })) });
+      const teamSlots = { Blue: 0, Red: 0 };
+      const players = [...room.players.values()].map(p => {
+        const teamSlot = teamSlots[p.team]++;
+        return { id: p.id, name: p.name, team: p.team, carIndex: teamSlot * 2 + (p.team === "Red" ? 1 : 0) };
+      });
+      broadcast(room, { type: "match_start", matchSize: size, solo: room.players.size === 1, hostId: room.hostId, players });
       return;
     }
     if (msg.type === "leave") { leave(ws); return; }
@@ -128,7 +133,9 @@ wss.on("connection", ws => {
     }
     // Reserved for authoritative gameplay synchronization in the next phase.
     if (msg.type === "input" || msg.type === "snapshot") {
+      if (!room.started) return;
       if (msg.type === "snapshot" && ws.playerId !== room.hostId) return;
+      if (msg.type === "input" && !room.players.has(ws.playerId)) return;
       broadcast(room, { ...msg, playerId: ws.playerId });
     }
   });
