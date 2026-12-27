@@ -143,7 +143,7 @@ wss.on("connection", ws => {
       const text = String(msg.text || "").slice(0, 160);
       broadcast(room, { type: "chat", playerId: ws.playerId, text });
     }
-    // Reserved for authoritative gameplay synchronization in the next phase.
+    // Relay host-authoritative gameplay input and snapshots for the active match.
     if (msg.type === "input" || msg.type === "snapshot") {
       if (!room.started) return;
       if (msg.type === "snapshot" && ws.playerId !== room.hostId) return;
