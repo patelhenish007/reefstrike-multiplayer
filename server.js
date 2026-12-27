@@ -113,9 +113,10 @@ wss.on("connection", ws => {
       const size = room.matchSize || 1;
       const blue = [...room.players.values()].filter(p => p.team === "Blue").length;
       const red = [...room.players.values()].filter(p => p.team === "Red").length;
-      if (blue !== size || red !== size) return send(ws, { type: "error", message: "Need exactly " + size + " players on each team to start." });
+      if (blue + red < 1) return send(ws, { type: "error", message: "At least one player is required." });
+      if (blue > size || red > size) return send(ws, { type: "error", message: "Too many players for the selected match size." });
       room.started = true;
-      broadcast(room, { type: "match_start", matchSize: size, players: [...room.players.values()].map(p => ({ id:p.id, name:p.name, team:p.team })) });
+      broadcast(room, { type: "match_start", matchSize: size, solo: room.players.size === 1, players: [...room.players.values()].map(p => ({ id:p.id, name:p.name, team:p.team })) });
       return;
     }
     if (msg.type === "leave") { leave(ws); return; }
