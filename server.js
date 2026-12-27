@@ -21,6 +21,7 @@ const roster = room => ({
   type: "roster",
   code: room.code,
   hostId: room.hostId,
+  matchSize: room.matchSize || 1,
   players: [...room.players.values()].map(p => ({
     id: p.id, name: p.name, team: p.team, slot: p.slot, host: p.id === room.hostId
   }))
@@ -30,12 +31,20 @@ function broadcast(room, data) {
 }
 function leave(ws) {
   const room = rooms.get(ws.roomCode);
-  if (!room) return;
+  if (!room) { ws.roomCode = null; ws.playerId = null; return; }
+  const wasHost = room.hostId === ws.playerId;
+  if (room.started && wasHost) {
+    broadcast(room, { type: "host_left", message: "The host left. This match has ended." });
+    rooms.delete(room.code);
+    for (const p of room.players.values()) { p.ws.roomCode = null; p.ws.playerId = null; }
+    ws.roomCode = null; ws.playerId = null;
+    return;
+  }
   room.players.delete(ws.playerId);
   if (room.players.size === 0) rooms.delete(room.code);
   else {
-    if (room.hostId === ws.playerId) room.hostId = room.players.keys().next().value;
-    broadcast(room, roster(room));
+    if (wasHost) room.hostId = room.players.keys().next().value;
+    broadcast(room, room.started ? { ...roster(room), type: "player_left" } : roster(room));
   }
   ws.roomCode = null;
   ws.playerId = null;
@@ -68,8 +77,11 @@ wss.on("connection", ws => {
       if (room.players.size >= 12) return send(ws, { type: "error", message: "Room is full (12/12)." });
       if (room.started) return send(ws, { type: "error", message: "Match already started." });
       const slot = [...room.players.values()].length;
+      const blueCount = [...room.players.values()].filter(p => p.team === "Blue").length;
+      const redCount = [...room.players.values()].filter(p => p.team === "Red").length;
+      const team = blueCount <= redCount ? "Blue" : "Red";
       const id = cryptoId();
-      room.players.set(id, { id, ws, name: cleanName(msg.name), team: slot < 4 ? "Blue" : "Red", slot });
+      room.players.set(id, { id, ws, name: cleanName(msg.name), team, slot });
       ws.roomCode = code; ws.playerId = id;
       send(ws, { type: "joined", code, playerId: id });
       broadcast(room, roster(room));
