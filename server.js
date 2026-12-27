@@ -62,7 +62,7 @@ wss.on("connection", ws => {
 
     if (msg.type === "join") {
       leave(ws);
-      const code = String(msg.code || "").trim().toUpperCase();
+      const code = String(msg.code || msg.roomCode || "").trim().toUpperCase();
       const room = rooms.get(code);
       if (!room) return send(ws, { type: "error", message: "Room not found." });
       if (room.players.size >= 8) return send(ws, { type: "error", message: "Room is full (8/8)." });
