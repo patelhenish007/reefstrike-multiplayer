@@ -91,7 +91,8 @@ wss.on("connection", ws => {
     if (msg.type === "team") {
       const room = rooms.get(ws.roomCode);
       if (!room || room.started) return;
-      const targetId = msg.targetId && ws.playerId === room.hostId ? String(msg.targetId) : ws.playerId;
+      // Players may change only their own team. Host privileges are reserved for removing players.
+      const targetId = ws.playerId;
       const target = room.players.get(targetId);
       if (!target) return;
       const team = msg.team === "Red" ? "Red" : "Blue";
